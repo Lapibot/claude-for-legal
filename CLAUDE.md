@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 Guidance for working on this repo. `claude-for-legal` is a Claude Code plugin
 marketplace — twelve first-party legal plugins, one vendor plugin, and five
 managed-agent cookbooks. Most work here is editing prompt content (skills,
@@ -17,12 +19,13 @@ agents, hooks), plugin metadata, or cookbook config — not application code.
   skills/<name>/SKILL.md          # one skill per directory
   agents/<name>.md                # subagent definitions
   hooks/hooks.json                # hook config (most plugins ship an empty stub)
+  references/                      # plugin- and skill-level reference data (optional)
   .gitignore
 external_plugins/<vendor>/        # vendor-maintained plugins (CoCounsel)
 managed-agent-cookbooks/<name>/   # CMA agent.yaml + subagents/ + steering-examples.json
-scripts/                          # validate.py, lint-tool-scope.py, orchestrate.py,
-                                  # deploy-managed-agent.sh, test-cookbooks.sh
-references/                       # shared templates (company-profile, dashboard)
+scripts/                          # lint-tool-scope.py, test-cookbooks.sh (cookbook checks),
+                                  # deploy-managed-agent.sh, orchestrate.py, validate.py
+references/                       # repo-root shared templates (company-profile, dashboard)
 ```
 
 ## Validation — run before opening a PR
@@ -36,12 +39,20 @@ claude plugin validate .claude-plugin/marketplace.json
 for d in */; do [ -f "$d/.claude-plugin/plugin.json" ] && claude plugin validate "$d"; done
 claude plugin validate external_plugins/cocounsel-legal
 
-# 2. Cookbook tool-scope lint (orchestrators must not over-grant tools)
-python3 scripts/lint-tool-scope.py
+# 2. Cookbook checks: dry-runs every cookbook deploy and asserts the resolved
+#    POST /v1/agents bodies are well-formed. Runs lint-tool-scope.py first, so
+#    this supersedes running the lint on its own.
+bash scripts/test-cookbooks.sh
 
 # 3. JSON/YAML sanity
 python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('**/*.json', recursive=True)]"
 ```
+
+Not in the loop above: `scripts/validate.py` is a runtime helper, not a repo
+linter — the deploy harness uses it to schema-check a reader subagent's JSON
+output before the orchestrator consumes it. `scripts/orchestrate.py` is a
+reference-only event loop for cross-agent handoffs (replace with your own
+workflow engine). Don't add either to a CI/pre-PR check.
 
 ### Marketplace invariants (I1–I11)
 
@@ -74,7 +85,9 @@ Every `agents/*.md` needs `name` and `description`. Every
 For first-party plugins, `marketplace.json`'s `name`, `description`, and
 `author` should match the plugin's own `.claude-plugin/plugin.json` field for
 field. If you change a plugin's description in one place, change it in the
-other.
+other. `displayName` (title-case, e.g. `"Commercial Legal"`) is a
+marketplace-only field — every entry has one, and there is no `plugin.json`
+counterpart to keep it in sync with. `version` lives only in `plugin.json`.
 
 ### Skill names in prose must be canonical
 
@@ -125,6 +138,11 @@ rules that `scripts/lint-tool-scope.py` enforces:
   intentional; ask before unifying.
 - `hooks/hooks.json` is missing in two plugins. Hooks are optional; the missing
   files are not a bug.
-- `references/` lives only at repo root and is not shipped inside any plugin
-  directory. Several plugin `CLAUDE.md` templates reference it as if it were —
-  that's a known gap, not a thing to silently move.
+- `references/` exists at three levels: repo root (`company-profile-template.md`,
+  `dashboard-template.md`), a handful of plugin roots (e.g.
+  `privacy-legal/references/currency-watch.md`,
+  `legal-builder-hub/references/allowlist-default.yaml`), and inside individual
+  skills (`<plugin>/skills/<name>/references/`). They are deliberately scoped —
+  a skill's reference data lives next to that skill. Don't hoist skill- or
+  plugin-level reference files up to the root, and don't assume a plugin
+  `CLAUDE.md` template's `references/` mention points at the repo root.
